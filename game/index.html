@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moonmoth Cove — a dusk fishing game</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #0b1226; overflow: hidden; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: #f4f1de; display: flex; align-items: center; justify-content: center;
+    user-select: none; -webkit-user-select: none;
+  }
+  #stage { position: relative; width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+
+  .hud {
+    position: absolute; left: 0; right: 0; top: 0; z-index: 5;
+    display: flex; gap: 10px; align-items: stretch; padding: 12px 14px;
+    pointer-events: none;
+  }
+  .chip {
+    background: rgba(8, 16, 28, 0.78); border: 1.5px solid rgba(255, 209, 102, 0.45);
+    border-radius: 12px; padding: 7px 14px; font-weight: 700; font-size: clamp(12px, 1.55vw, 19px);
+    white-space: nowrap; backdrop-filter: blur(3px);
+  }
+  .chip small { display: block; font-size: 0.62em; letter-spacing: 0.14em; color: #ffd166; font-weight: 800; }
+  .chip .sub { color: #b8c9c2; font-weight: 600; font-size: 0.82em; }
+  #hud-title { color: #ffd166; }
+  #hud-goal { margin-left: auto; text-align: right; }
+  #hud-buttons { display: flex; gap: 8px; pointer-events: auto; }
+  .hud-btn {
+    background: rgba(8, 16, 28, 0.82); color: #f4f1de; cursor: pointer;
+    border: 1.5px solid rgba(255, 209, 102, 0.55); border-radius: 12px;
+    font: 700 clamp(12px, 1.4vw, 17px) system-ui, sans-serif; padding: 7px 13px;
+    white-space: nowrap;
+  }
+  .hud-btn:hover { background: rgba(52, 66, 44, 0.92); }
+
+  #hint {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 5;
+    background: rgba(8, 16, 28, 0.8); border: 1.5px solid rgba(255, 255, 255, 0.28);
+    border-radius: 999px; padding: 9px 22px; font-weight: 700;
+    font-size: clamp(13px, 1.7vw, 20px); white-space: nowrap; pointer-events: none;
+    max-width: 96%;
+  }
+  #hint b { color: #ffd166; }
+
+  .panel {
+    position: absolute; z-index: 10; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    background: rgba(10, 20, 36, 0.95); border: 2px solid rgba(255, 209, 102, 0.7);
+    border-radius: 18px; padding: 24px 30px; box-shadow: 0 24px 70px rgba(0,0,0,0.6);
+    max-height: 92%; overflow-y: auto;
+  }
+  .panel h2 { color: #ffd166; font-size: clamp(20px, 2.6vw, 30px); margin-bottom: 6px; }
+  .panel .close-row { margin-top: 16px; text-align: center; }
+  .big-btn {
+    background: linear-gradient(180deg, #ffd166, #e8a93d); color: #2c1e10; border: none;
+    border-radius: 12px; font: 800 clamp(15px, 1.8vw, 20px) system-ui, sans-serif;
+    padding: 11px 30px; cursor: pointer;
+  }
+  .big-btn:hover { filter: brightness(1.08); }
+  [hidden] { display: none !important; }
+
+  /* Catch card */
+  #catch-card { text-align: center; min-width: min(430px, 88%); }
+  #catch-emoji { font-size: clamp(54px, 7vw, 84px); line-height: 1.1; }
+  #catch-name { font-size: clamp(24px, 3.2vw, 36px); font-weight: 900; }
+  #catch-rarity { font-weight: 800; letter-spacing: 0.12em; font-size: clamp(13px, 1.6vw, 18px); }
+  #catch-stats { display: flex; gap: 12px; justify-content: center; margin: 14px 0 4px; }
+  #catch-stats div { background: rgba(255,255,255,0.08); border-radius: 12px; padding: 9px 18px; }
+  #catch-stats small { display: block; color: #b8c9c2; font-size: 0.68em; letter-spacing: 0.14em; font-weight: 800; }
+  #catch-stats b { font-size: clamp(18px, 2.3vw, 26px); }
+  #catch-blurb { color: #cfd8ce; font-style: italic; margin-top: 10px; font-size: clamp(13px, 1.6vw, 17px); }
+  #catch-new { color: #7fd08a; font-weight: 900; margin-top: 8px; font-size: clamp(14px, 1.8vw, 19px); }
+
+  /* Log + shop grids */
+  #log-panel, #shop-panel { width: min(860px, 94%); }
+  .panel-sub { color: #b8c9c2; margin-bottom: 14px; font-size: clamp(13px, 1.6vw, 17px); }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .cell {
+    background: rgba(255,255,255,0.06); border: 1.5px solid rgba(255,255,255,0.14);
+    border-radius: 13px; padding: 11px 13px; font-size: clamp(12px, 1.45vw, 16px);
+  }
+  .cell .cell-name { font-weight: 800; }
+  .cell .cell-meta { color: #b8c9c2; font-size: 0.86em; margin-top: 2px; }
+  .cell.locked { opacity: 0.45; }
+  .cell .pips { color: #ffd166; letter-spacing: 2px; }
+  .shop-grid { grid-template-columns: repeat(2, 1fr); }
+  .buy-btn {
+    margin-top: 9px; width: 100%; border: none; border-radius: 10px; cursor: pointer;
+    background: linear-gradient(180deg, #7fd08a, #4da35e); color: #10240f;
+    font: 800 clamp(13px, 1.6vw, 17px) system-ui, sans-serif; padding: 9px 8px;
+  }
+  .buy-btn:disabled { background: rgba(255,255,255,0.16); color: #93a39b; cursor: default; }
+
+  #help-panel { width: min(640px, 94%); }
+  #help-panel table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+  #help-panel td { padding: 6px 8px; font-size: clamp(13px, 1.6vw, 17px); border-bottom: 1px solid rgba(255,255,255,0.1); }
+  #help-panel td:first-child { font-weight: 800; color: #ffd166; white-space: nowrap; width: 42%; }
+
+  #day-panel { text-align: center; min-width: min(520px, 92%); }
+  #day-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; }
+  #day-stats div { background: rgba(255,255,255,0.07); border-radius: 12px; padding: 12px; }
+  #day-stats small { display: block; color: #b8c9c2; letter-spacing: 0.13em; font-size: 0.68em; font-weight: 800; }
+  #day-stats b { font-size: clamp(20px, 2.6vw, 30px); }
+  #day-verdict { font-size: clamp(16px, 2vw, 22px); font-weight: 800; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" width="1280" height="720"></canvas>
+
+  <div class="hud">
+    <div class="chip" id="hud-title">🌙 Moonmoth Cove<small id="hud-day">DAY 1</small></div>
+    <div class="chip">🕐 <span id="hud-clock">06:00</span><small id="hud-phase">DAWN</small></div>
+    <div class="chip">🐟 <span id="hud-catches">0</span> <span class="sub">caught</span><small id="hud-combo">COMBO ×1</small></div>
+    <div class="chip">🪙 <span id="hud-coins">0</span><small>COINS</small></div>
+    <div class="chip" id="hud-goal">🎯 <span id="hud-goal-text"></span><small>TODAY'S GOAL</small></div>
+    <div id="hud-buttons">
+      <button class="hud-btn" id="btn-shop" type="button">🛒 Shop</button>
+      <button class="hud-btn" id="btn-log" type="button">📖 Log</button>
+      <button class="hud-btn" id="btn-help" type="button">❓ Help</button>
+    </div>
+  </div>
+
+  <div id="hint"></div>
+
+  <div class="panel" id="catch-card" hidden>
+    <div id="catch-emoji">🐟</div>
+    <div id="catch-name">Fish</div>
+    <div id="catch-rarity">COMMON ★</div>
+    <div id="catch-stats">
+      <div><small>WEIGHT</small><b id="catch-weight">0 kg</b></div>
+      <div><small>VALUE</small><b id="catch-value">🪙 0</b></div>
+      <div><small>TOTAL CAUGHT</small><b id="catch-total">0</b></div>
+    </div>
+    <div id="catch-new" hidden>✨ New species for your log!</div>
+    <div id="catch-blurb"></div>
+    <div class="close-row"><button class="big-btn" id="catch-continue" type="button">Keep fishing 🎣</button></div>
+  </div>
+
+  <div class="panel" id="log-panel" hidden>
+    <h2>📖 Angler's Log</h2>
+    <div class="panel-sub" id="log-sub"></div>
+    <div class="grid" id="log-grid"></div>
+    <div class="close-row"><button class="big-btn" data-close type="button">Back to the water</button></div>
+  </div>
+
+  <div class="panel" id="shop-panel" hidden>
+    <h2>🛒 Tackle Shop</h2>
+    <div class="panel-sub" id="shop-sub"></div>
+    <div class="grid shop-grid" id="shop-grid"></div>
+    <div class="close-row"><button class="big-btn" data-close type="button">Back to the water</button></div>
+  </div>
+
+  <div class="panel" id="help-panel" hidden>
+    <h2>🌙 How to fish Moonmoth Cove</h2>
+    <table>
+      <tr><td>🎯 Aim</td><td>Move the mouse (or arrow keys). Deeper, darker water hides bigger fish.</td></tr>
+      <tr><td>🎣 Cast</td><td>Hold mouse / Space to charge power, release to cast. Land on the golden ring for a PERFECT cast bonus.</td></tr>
+      <tr><td>❗ Hook</td><td>When the bobber plunges and “!” appears, press mouse / Space fast.</td></tr>
+      <tr><td>🧵 Reel</td><td>Hold to reel, release to ease off. Keep tension in the green SWEET SPOT — red snaps the line, slack lets it escape. Ease off when it surges!</td></tr>
+      <tr><td>🛒 Shop · 📖 Log</td><td>B opens the tackle shop, L your species log. Upgrades persist across days.</td></tr>
+      <tr><td>🌅 The day</td><td>06:00 → 22:00. Meet the catch or coin goal before night. Rare fish feed at dusk and after dark.</td></tr>
+      <tr><td>⏸ Pause · 🔊 Mute · ↻ Restart</td><td>P pauses, M mutes, R restarts the whole run. Add ?seed=123 to the address for a reproducible cove.</td></tr>
+    </table>
+    <div class="close-row"><button class="big-btn" data-close type="button">Start fishing</button></div>
+  </div>
+
+  <div class="panel" id="day-panel" hidden>
+    <h2 id="day-title">🌙 Day 1 complete</h2>
+    <div id="day-verdict"></div>
+    <div id="day-stats">
+      <div><small>FISH CAUGHT</small><b id="day-catches">0</b></div>
+      <div><small>COINS EARNED</small><b id="day-coins">🪙 0</b></div>
+      <div><small>BEST CATCH</small><b id="day-best">—</b></div>
+      <div><small>SPECIES LOGGED</small><b id="day-species">0 / 12</b></div>
+    </div>
+    <div class="close-row"><button class="big-btn" id="day-next" type="button">Begin day 2 🌅</button></div>
+  </div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
